@@ -203,14 +203,9 @@ mod tests {
 
     #[test]
     fn bad_regex_is_rejected() {
-        assert!(
-            Settings::parse(
-                "[processes]
+        assert!(Settings::parse("[processes]
 names = [\"re:(\"]
-"
-            )
-            .is_err()
-        );
+").is_err());
     }
 
     #[test]
