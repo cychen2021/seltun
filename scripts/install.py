@@ -187,6 +187,8 @@ def main() -> None:
             "tool",
             "install",
             "--force",
+            # A system Python (for example from Homebrew) changes its minor version on upgrade. The tool environment then moves, and the autostart entry points to a daemon that is not there.
+            "--managed-python",
             "--python",
             ">=3.14",
             "--reinstall-package",
