@@ -56,8 +56,9 @@ def format_python() -> None:
 
 def _markdownlint_cmd() -> list[str] | None:
     """Resolve how to invoke markdownlint-cli2: prefer the installed binary, then npx."""
-    if shutil.which("markdownlint-cli2"):
-        return ["markdownlint-cli2"]
+    # Use the full path. On Windows, the binary is a `.cmd` file, and subprocess does not find it by its name alone.
+    if found := shutil.which("markdownlint-cli2"):
+        return [found]
     if npx := shutil.which("npx"):
         return [npx, "--yes", "markdownlint-cli2"]
     return None
