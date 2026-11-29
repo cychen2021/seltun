@@ -31,6 +31,10 @@ The creation of the utun interface and the routes needs root. `seltun autostart 
 - `/Library/LaunchDaemons/io.github.cychen2021.seltund.plist`: a launchd daemon. launchd starts `seltund` as root when the computer starts (`RunAtLoad`). It starts the daemon again after a failure, but not after `seltun daemon stop` (`KeepAlive` with `SuccessfulExit` set to false). The daemon starts immediately after `seltun autostart enable`.
 - `/etc/sudoers.d/seltund`: a sudoers rule. It lets the user run `launchctl kickstart` for this daemon only, with no password. Thus `seltun daemon start` shows no prompt. This is the same function as the Task Scheduler task on Windows.
 
+**Stale plist.** The plist has the full path of the daemon. The path includes the Python version of the uv tool environment (`lib/python3.14/...`). If the install uses a different Python version, the path changes, and launchd cannot start the daemon (exit code 78). Thus `scripts/install.py` uses a Python that uv manages (`--managed-python`). `seltun daemon start` and `seltun status` compare the path in the plist with the installed daemon. If they are different, they tell you to run `seltun autostart enable` again.
+
+**Blocked kickstart.** When launchd cannot start the daemon, `launchctl kickstart` can wait with no limit. Thus `seltun daemon start` stops the wait after 15 seconds and tells you to run `seltun autostart enable` again. This command removes the launchd daemon and loads it again. It also uses `sudo -n` for the kickstart. Thus a missing sudoers rule causes an error, not a hidden password prompt.
+
 `seltun autostart disable` stops the daemon and removes the two files. `seltun daemon run` runs the daemon in the foreground with `sudo`.
 
 The daemon reads the config file and the state file of the user, and it writes its log to `~/Library/Logs/seltun/seltund.log`. `seltun autostart enable` creates the log file first. Thus the file stays the property of the user.
@@ -46,7 +50,7 @@ Thus `scripts/install.py` signs the daemon with a stable self-signed certificate
 1. On the first run, the script creates the certificate `seltun Code Signing` in the login keychain. The environment variable `SELTUN_CERT` changes the name.
 2. It runs `uv tool install` again. The build hook (`hatch_build.py`) signs the daemon with the certificate and the identifier `io.github.cychen2021.seltund`, if the certificate is in the keychain.
 3. It signs the installed daemon again, to be sure, and shows the designated requirement.
-4. If the launchd daemon is installed, the script stops the daemon before the install and starts it again after the install (`seltun daemon stop` and `seltun daemon start`). The sudoers rule permits the start with no password.
+4. If the launchd daemon is installed, the script stops the daemon before the install and starts it again after the install (`seltun daemon stop` and `seltun daemon start`). The sudoers rule permits the start with no password. If the plist does not start the installed daemon, or if the start fails, the script runs `seltun autostart enable` again. `sudo` then asks for the password.
 
 `uv run scripts/install.py --no-install` only signs the daemon that is installed and restarts it.
 

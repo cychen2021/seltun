@@ -16,9 +16,15 @@ Make sure that you have [uv](https://docs.astral.sh/uv/) and a Rust toolchain. T
 uv run path/to/seltun/scripts/install.py
 ```
 
-This command installs seltun with `uv tool install` and puts `seltun` on `PATH`. On Windows, the package contains `seltund.exe` and `wintun.dll`. If autostart is installed, the script stops the daemon before the install and starts it again after the install.
+This command installs seltun with `uv tool install` and puts `seltun` on `PATH`. On Windows, the package contains `seltund.exe` and `wintun.dll`. If autostart is installed, the script stops the daemon before the install and starts it again after the install. The script installs seltun with a Python that uv manages. A Python from the system (for example from Homebrew) can change its version, and the install directory of the daemon then changes. If the autostart entry does not start the installed daemon, the script runs `seltun autostart enable` again. On Windows, this step needs an elevated terminal. On macOS, `sudo` asks for your password.
 
 On macOS, the script also signs the daemon `seltund` with a self-signed certificate. The script creates the certificate in the login keychain on the first run. With a stable signature, macOS keeps the background item and the permissions of the daemon after each new build. See [docs/macos.md](docs/macos.md).
+
+To uninstall seltun, run the command below. It stops the daemon, removes autostart, and removes the tool. With `--purge`, it also removes the config file, the switch state, the log and, on macOS, the signing certificate. On Windows, use an elevated terminal.
+
+```sh
+uv run path/to/seltun/scripts/uninstall.py [--purge]
+```
 
 ## Use
 

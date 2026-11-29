@@ -8,7 +8,7 @@
 
 On macOS, the script also signs the daemon with a stable self-signed certificate. An ad-hoc signature identifies a binary by its hash, thus each build looks like a new program to macOS. The background item of launchd and each permission that macOS keeps for the daemon then belong to the old build. With a fixed certificate and identifier, the daemon keeps its identity after each new build. On the first run, the script creates the certificate in the login keychain. The build hook (`hatch_build.py`) signs with it, and this script signs the installed daemon again to be sure.
 
-If autostart is installed, the script stops the daemon before the install and starts it again after the install, so that the new binary runs. No password is necessary.
+If autostart is installed, the script stops the daemon before the install and starts it again after the install, so that the new binary runs. No password is necessary. If the autostart entry does not start the installed daemon, for example because the install directory changed, or if the start fails, the script runs `seltun autostart enable` again. On macOS, sudo then asks for the password. On Windows, this step needs an elevated terminal.
 
 Usage: uv run scripts/install.py [--no-install]
   --no-install  Do not install. Only sign the installed daemon (macOS) and restart it.
@@ -148,20 +148,47 @@ def sign(binary: Path) -> None:
             print(line)
 
 
-def autostart_installed(seltun: str | None) -> bool:
+def status(seltun: str | None) -> dict:
+    """The output of `seltun status --json`, or an empty dict if the command does not work."""
     if seltun is None:
-        return False
+        return {}
     try:
-        status = subprocess.run(
+        result = subprocess.run(
             [seltun, "status", "--json"], capture_output=True, text=True
         )
     except OSError:
         # The file is not there or it does not run, for example a dangling link from an earlier install.
-        return False
+        return {}
     try:
-        return json.loads(status.stdout)["autostart"] is not None
-    except ValueError, KeyError:
-        return False
+        return json.loads(result.stdout)
+    except ValueError:
+        return {}
+
+
+def autostart_installed(seltun: str | None) -> bool:
+    return status(seltun).get("autostart") is not None
+
+
+def enable_autostart(seltun: str) -> None:
+    """Register autostart again for the installed daemon, then start the daemon."""
+    run(seltun, "autostart", "enable")
+    # On macOS, `autostart enable` starts the daemon. On Windows, it only registers the task.
+    if sys.platform == "win32":
+        run(seltun, "daemon", "start")
+
+
+def restart_daemon(seltun: str) -> None:
+    # Autostart starts the daemon with administrator rights (root on macOS) and shows no prompt.
+    if status(seltun).get("autostart_stale"):
+        print(
+            "The autostart entry does not start the installed daemon. Register autostart again.",
+            flush=True,
+        )
+        enable_autostart(seltun)
+        return
+    if run(seltun, "daemon", "start", check=False).returncode != 0:
+        print("The daemon did not start. Register autostart again.", flush=True)
+        enable_autostart(seltun)
 
 
 def main() -> None:
@@ -198,8 +225,7 @@ def main() -> None:
     if sys.platform == "darwin":
         sign(installed_daemon())
     if restart:
-        # Autostart starts the daemon with administrator rights (root on macOS) and shows no prompt.
-        run(shutil.which("seltun") or "seltun", "daemon", "start")
+        restart_daemon(shutil.which("seltun") or "seltun")
     else:
         print(
             "Autostart is not installed. To start the daemon, run `seltun daemon start`."

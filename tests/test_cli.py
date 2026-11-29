@@ -22,6 +22,7 @@ runner = CliRunner()
 def _no_autostart_task(monkeypatch):
     """Do not query the real Task Scheduler in tests."""
     monkeypatch.setattr(autostart, "registered", lambda: None)
+    monkeypatch.setattr(autostart, "registered_program", lambda: None)
 
 
 class FakeDaemon:
@@ -111,6 +112,43 @@ def test_status_shows_the_autostart_task_even_without_a_daemon(env, monkeypatch)
     assert "autostart enabled: seltund.exe --config x" in invoke("status").output
     out = json.loads(invoke("status", "--json").output)
     assert out["daemon"] is None and out["autostart"] == "seltund.exe --config x"
+
+
+def test_a_stale_autostart_entry_is_a_problem_and_blocks_the_start(
+    env, monkeypatch, tmp_path
+):
+    from seltun import daemon as daemon_
+
+    _, write_config, invoke = env
+    write_config(1)
+    binary = tmp_path / "bin" / "seltund"
+    binary.parent.mkdir()
+    binary.touch()
+    monkeypatch.setattr(daemon_, "find_binary", lambda: binary)
+    monkeypatch.setattr(autostart, "registered", lambda: "old/seltund --config x")
+    monkeypatch.setattr(autostart, "registered_program", lambda: "old/seltund")
+    started = []
+    monkeypatch.setattr(autostart, "run", lambda: started.append(True))
+    assert "Autostart starts old/seltund" in invoke("status").output
+    assert json.loads(invoke("status", "--json").output)["autostart_stale"] is True
+    result = invoke("daemon", "start")
+    assert result.exit_code != 0 and "autostart enable" in result.output
+    assert started == []
+    monkeypatch.setattr(autostart, "registered_program", lambda: str(binary))
+    assert json.loads(invoke("status", "--json").output)["autostart_stale"] is False
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="launchd only")
+def test_a_kickstart_that_blocks_times_out(monkeypatch):
+    import subprocess
+
+    def blocked(*args, **kwargs):
+        assert kwargs["timeout"] is not None and "-n" in args[0]
+        raise subprocess.TimeoutExpired(args[0], kwargs["timeout"])
+
+    monkeypatch.setattr(subprocess, "run", blocked)
+    with pytest.raises(SeltunError, match="autostart enable"):
+        autostart.run()
 
 
 def test_switch_survives_without_a_daemon(env):

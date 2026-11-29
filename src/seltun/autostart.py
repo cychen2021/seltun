@@ -18,7 +18,7 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
-from xml.sax.saxutils import escape
+from xml.sax.saxutils import escape, unescape
 
 from .support.errors import SeltunError
 
@@ -33,6 +33,7 @@ __all__ = [
     "end",
     "is_admin",
     "registered",
+    "registered_program",
     "run",
     "launchd_plist",
     "sudoers_rule",
@@ -45,6 +46,8 @@ LAUNCHD_PLIST = Path("/Library/LaunchDaemons") / f"{LAUNCHD_LABEL}.plist"
 SUDOERS_FILE = Path("/etc/sudoers.d/seltund")
 _LAUNCHCTL = "/bin/launchctl"
 _SERVICE = f"system/{LAUNCHD_LABEL}"
+_KICKSTART_TIMEOUT = 15
+"""Seconds to wait for ``launchctl kickstart``. launchd blocks this command with no limit when it cannot start the daemon, for example after the binary moved."""
 
 if sys.platform == "darwin":
     ELEVATION_HINT = "The daemon does not run as root. It cannot create the TUN adapter. Run `seltun autostart enable` one time. After that, `seltun daemon start` starts the daemon as root with no password."
@@ -124,12 +127,26 @@ def _disable_windows() -> bool:
     return True
 
 
+def _task_definition() -> str | None:
+    result = _schtasks("/Query", "/TN", NAME, "/XML")
+    return result.stdout if result.returncode == 0 else None
+
+
+def _program_windows() -> str | None:
+    """The program that the task starts, or ``None`` if there is no task."""
+    text = _task_definition()
+    if text is None:
+        return None
+    if "<Command>" not in text:
+        return ""
+    return unescape(text.split("<Command>")[1].split("</Command>")[0])
+
+
 def _registered_windows() -> str | None:
     """The command line that the task runs, or ``None`` if there is no task."""
-    result = _schtasks("/Query", "/TN", NAME, "/XML")
-    if result.returncode != 0:
+    text = _task_definition()
+    if text is None:
         return None
-    text = result.stdout
     if "<Command>" not in text:
         return ""
     command = text.split("<Command>")[1].split("</Command>")[0]
@@ -174,9 +191,14 @@ def sudoers_rule(user: str) -> str:
     )
 
 
-def _sudo(*args: str) -> subprocess.CompletedProcess[str]:
-    """Run a command as root. ``sudo`` asks for the password in the terminal if it must."""
-    return subprocess.run(["sudo", *args], capture_output=True, text=True)
+def _sudo(
+    *args: str, prompt: bool = True, timeout: float | None = None
+) -> subprocess.CompletedProcess[str]:
+    """Run a command as root. If ``prompt`` is true, ``sudo`` asks for the password in the terminal if it must. If it is false, ``sudo`` fails when the command needs a password. On a timeout, raise :class:`subprocess.TimeoutExpired`."""
+    options = [] if prompt else ["-n"]
+    return subprocess.run(
+        ["sudo", *options, *args], capture_output=True, text=True, timeout=timeout
+    )
 
 
 def _check(result: subprocess.CompletedProcess[str], what: str) -> None:
@@ -237,24 +259,55 @@ def _disable_macos() -> bool:
     return True
 
 
-def _registered_macos() -> str | None:
+def _arguments_macos() -> list[str] | None:
+    """The command line in the launchd daemon definition, or ``None`` if there is no definition."""
     try:
         with LAUNCHD_PLIST.open("rb") as file:
             definition = plistlib.load(file)
     except FileNotFoundError:
         return None
     except OSError, plistlib.InvalidFileException:
-        return ""
-    return shlex.join(definition.get("ProgramArguments", []))
+        return []
+    return list(definition.get("ProgramArguments", []))
+
+
+def _registered_macos() -> str | None:
+    argv = _arguments_macos()
+    return None if argv is None else shlex.join(argv)
+
+
+def _program_macos() -> str | None:
+    argv = _arguments_macos()
+    if argv is None:
+        return None
+    return argv[0] if argv else ""
 
 
 def _run_macos() -> None:
-    # The sudoers rule permits this command with no password. If the rule is missing, sudo asks for the password.
-    _check(_sudo(_LAUNCHCTL, "kickstart", _SERVICE), "launchctl kickstart")
+    # The sudoers rule permits this command with no password. Without the rule, the command fails and shows no prompt.
+    try:
+        result = _sudo(
+            _LAUNCHCTL,
+            "kickstart",
+            _SERVICE,
+            prompt=False,
+            timeout=_KICKSTART_TIMEOUT,
+        )
+    except subprocess.TimeoutExpired:
+        raise SeltunError(
+            f"launchd did not start the daemon after {_KICKSTART_TIMEOUT} seconds. Run `seltun autostart enable` again to load the launchd daemon again."
+        ) from None
+    if result.returncode != 0:
+        raise SeltunError(
+            f"launchctl kickstart: {(result.stderr or result.stdout).strip()} Run `seltun autostart enable` again to install the sudoers rule and the launchd daemon."
+        )
 
 
 def _end_macos() -> None:
-    _sudo(_LAUNCHCTL, "kill", "TERM", _SERVICE)
+    try:
+        _sudo(_LAUNCHCTL, "kill", "TERM", _SERVICE, timeout=60)
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def enable(argv: list[str]) -> str:
@@ -270,6 +323,11 @@ def disable() -> bool:
 def registered() -> str | None:
     """The command line that the autostart entry runs, or ``None`` if there is no entry."""
     return _registered_macos() if sys.platform == "darwin" else _registered_windows()
+
+
+def registered_program() -> str | None:
+    """The program that the autostart entry starts, or ``None`` if there is no entry. An empty string means that the entry has no program."""
+    return _program_macos() if sys.platform == "darwin" else _program_windows()
 
 
 def run() -> None:

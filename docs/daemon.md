@@ -102,6 +102,8 @@ The creation of the adapter and the routes needs administrator rights. A Run-key
 1. Open an elevated terminal. Run `seltun autostart enable` one time.
 2. After this step, `seltun daemon start` runs the task. The task also starts at each login. The daemon then runs with administrator rights, and no prompt shows.
 
+The task has the full path of `seltund.exe`. If the path changes after a new install, `seltun daemon start` and `seltun status` show that the task is stale. Run `seltun autostart enable` again in an elevated terminal.
+
 Without the task, run `seltun daemon run` in an elevated terminal. The daemon then runs in the foreground.
 
 The task does not start a second instance while an instance runs. Thus `seltun daemon stop` waits until the process of the daemon stops, not only until the control port closes. The daemon removes the adapter and the routes in 10 seconds or less, and it waits 2 seconds or less for its other tasks. If the process continues to run after 15 seconds, `seltun daemon stop` stops the instance of the task.

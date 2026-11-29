@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import shutil
 import sys
 import time
@@ -220,10 +221,16 @@ def status(
         except DaemonNotRunning:
             daemon = None
         autostart = autostart_.registered()
+        stale = _stale_autostart() if autostart is not None else None
     if as_json:
         typer.echo(
             json.dumps(
-                {"state": asdict(persisted), "daemon": daemon, "autostart": autostart},
+                {
+                    "state": asdict(persisted),
+                    "daemon": daemon,
+                    "autostart": autostart,
+                    "autostart_stale": None if autostart is None else stale is not None,
+                },
                 indent=2,
             )
         )
@@ -243,6 +250,25 @@ def status(
         if daemon["error"]:
             typer.echo(f"problem   {daemon['error']}")
     typer.echo(f"autostart {_autostart_summary(autostart)}")
+    if stale is not None:
+        typer.echo(f"problem   {stale}")
+
+
+def _stale_autostart() -> str | None:
+    """A message if the autostart entry does not start the installed daemon, else ``None``. The path of the daemon changes when uv installs seltun with a different Python version."""
+    program = autostart_.registered_program()
+    if program is None:
+        return None
+    try:
+        binary = daemon_.find_binary()
+    except SeltunError:
+        return None
+    if program and os.path.normcase(os.path.realpath(program)) == os.path.normcase(
+        os.path.realpath(binary)
+    ):
+        return None
+    where = "an elevated terminal" if sys.platform == "win32" else "a terminal"
+    return f"Autostart starts {program or '(no program)'}, but the installed daemon is {binary}. Run `seltun autostart enable` again in {where}."
 
 
 @daemon_app.command("start")
@@ -258,6 +284,8 @@ def daemon_start(ctx: typer.Context) -> None:
             print_info("The daemon is already running")
             return
         if autostart_.registered() is not None:
+            if (stale := _stale_autostart()) is not None:
+                raise SeltunError(stale)
             autostart_.run()
             deadline = time.monotonic() + 15
             while True:
