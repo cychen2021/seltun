@@ -291,6 +291,10 @@ def test_config_set_and_unset_keep_comments_and_reload(env):
         assert invoke("config", "unset", "upstream.address").exit_code == 0
         assert Config.load(config).upstream.address == "127.0.0.1:1080"
         assert "No change" in invoke("config", "unset", "upstream.address").output
+        # The running daemon keeps its old address, so the reload goes there.
+        result = invoke("config", "set", "daemon.control", "127.0.0.1:1")
+        assert result.exit_code == 0 and "restart" in result.output
+        assert daemon.commands == ["reload"] * 4
     finally:
         daemon.close()
 

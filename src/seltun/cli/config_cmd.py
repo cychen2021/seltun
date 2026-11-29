@@ -62,10 +62,23 @@ def _split_key(key: str) -> tuple[str, str]:
     return table, name
 
 
-def _reload(config: Config) -> None:
-    """Make a running daemon read the file again. A daemon that is not running reads the file when it starts."""
+def _control(path: Path) -> tuple[str, int] | None:
+    """The control address in the file now. The daemon that runs has bound this address, also if the command changes it. ``None`` if the file has an error."""
     try:
-        status = request(config.daemon.host_port, "reload")
+        return Config.load(path).daemon.host_port
+    except SeltunError:
+        return None
+
+
+def _reload(config: Config, control: tuple[str, int] | None) -> None:
+    """Make a running daemon read the file again. A daemon that is not running reads the file when it starts. ``control`` is the address from before the change."""
+    new = config.daemon.host_port
+    if control is not None and control != new:
+        print_warning(
+            "[daemon].control changed. A daemon that runs keeps the old address until you restart it (`seltun daemon stop`, then `seltun daemon start`)."
+        )
+    try:
+        status = request(control or new, "reload")
     except DaemonNotRunning:
         print_info(
             "The daemon is not running. It uses the change when it starts (`seltun daemon start`)."
@@ -102,9 +115,10 @@ def config_set(
             text = tomlkit.dumps(doc)
         except (TOMLKitError, TypeError, AttributeError) as exc:
             raise SeltunError(f"Cannot set {key}: {exc}") from exc
+        control = _control(path)
         config = _write_checked(path, text)
         print_success(f"Set {key} = {tomlkit.dumps({name: table[name]}).strip()}")
-        _reload(config)
+        _reload(config, control)
 
 
 @config_app.command("unset")
@@ -128,9 +142,10 @@ def config_unset(
             print_info(f"{key} is not in {path}. No change.")
             return
         del table[name]
+        control = _control(path)
         config = _write_checked(path, tomlkit.dumps(doc))
         print_success(f"Removed {key}. It has its default value now.")
-        _reload(config)
+        _reload(config, control)
 
 
 def _editor_command() -> list[str]:
@@ -175,7 +190,11 @@ def config_edit(
         print_info(f"Config file: {path}")
         if gui:
             _open_in_default_app(path)
+            print_info(
+                "The command does not wait for the app. After you save the file, run `seltun daemon reload` to make a running daemon use it."
+            )
             return
+        control = _control(path)
         argv = _editor_command()
         try:
             result = subprocess.run([*argv, str(path)])
@@ -190,7 +209,7 @@ def config_edit(
         except SeltunError as exc:
             print_warning(f"The daemon cannot use the file: {exc}")
             return
-        _reload(config)
+        _reload(config, control)
 
 
 __all__ = ["config_app"]
