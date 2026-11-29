@@ -3,6 +3,7 @@
 
 use std::io::IsTerminal;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use anyhow::{Context, Result};
 use clap::Parser;
@@ -41,8 +42,22 @@ fn init_logging(cli: &Cli) -> Result<()> {
     Ok(())
 }
 
-#[tokio::main]
-async fn main() -> Result<()> {
+/// The maximum time to remove the adapter and the routes after a stop request.
+const STOP_LIMIT: Duration = Duration::from_secs(10);
+/// The maximum time for the tasks that continue after the stop, for example a blocking lookup.
+const SHUTDOWN_LIMIT: Duration = Duration::from_secs(2);
+
+fn main() -> Result<()> {
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .enable_all()
+        .build()?;
+    let result = runtime.block_on(serve());
+    // Do not wait for all tasks without a limit. A blocking task that does not stop keeps the process alive after the stop. Then the scheduled task cannot start the daemon again, because the old instance continues to run.
+    runtime.shutdown_timeout(SHUTDOWN_LIMIT);
+    result
+}
+
+async fn serve() -> Result<()> {
     // A foreground run writes to the terminal of the parent. A run with a log file does not use a terminal.
     if !std::env::args().any(|a| a == "--log-file" || a.starts_with("--log-file=")) {
         seltund::platform::attach_parent_console();
@@ -72,6 +87,12 @@ async fn main() -> Result<()> {
         _ = quit.notified() => tracing::info!("The CLI requested a shutdown."),
         _ = tokio::signal::ctrl_c() => tracing::info!("interrupted"),
     }
-    daemon.stop().await;
+    if tokio::time::timeout(STOP_LIMIT, daemon.stop())
+        .await
+        .is_err()
+    {
+        tracing::warn!("The data path did not stop in time. The process stops now.");
+    }
+    tracing::info!("seltund stopped.");
     Ok(())
 }

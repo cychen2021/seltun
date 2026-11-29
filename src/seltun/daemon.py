@@ -23,6 +23,7 @@ __all__ = [
     "find_binary",
     "run",
     "start_background",
+    "wait_for_exit",
 ]
 
 DAEMON_EXE = "seltund.exe" if sys.platform == "win32" else "seltund"
@@ -54,6 +55,46 @@ def command(config: Path, state: Path, log: Path | None) -> list[str]:
     if log is not None:
         argv += ["--log-file", str(log)]
     return argv
+
+
+def wait_for_exit(pid: int, timeout: float) -> bool:
+    """Wait until the process ``pid`` stops. Return false if it continues to run after ``timeout`` seconds.
+
+    The daemon closes its control port before it removes the adapter. Thus a port that does not answer does not show that the process stopped. The elevated daemon also has a different owner (root on macOS), but these checks need no special rights.
+    """
+    if sys.platform == "win32":
+        return _wait_for_exit_windows(pid, timeout)
+    deadline = time.monotonic() + timeout
+    while True:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        except PermissionError:
+            pass
+        if time.monotonic() > deadline:
+            return False
+        time.sleep(0.1)
+
+
+def _wait_for_exit_windows(pid: int, timeout: float) -> bool:
+    import ctypes
+    from ctypes import wintypes
+
+    synchronize, wait_timeout = 0x00100000, 0x00000102
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.restype = wintypes.HANDLE
+    kernel32.OpenProcess.argtypes = [wintypes.DWORD, wintypes.BOOL, wintypes.DWORD]
+    kernel32.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
+    kernel32.CloseHandle.argtypes = [wintypes.HANDLE]
+    handle = kernel32.OpenProcess(synchronize, False, pid)
+    if not handle:
+        # The process does not exist (any more).
+        return True
+    try:
+        return kernel32.WaitForSingleObject(handle, int(timeout * 1000)) != wait_timeout
+    finally:
+        kernel32.CloseHandle(handle)
 
 
 def run(argv: list[str]) -> int:

@@ -104,6 +104,8 @@ The creation of the adapter and the routes needs administrator rights. A Run-key
 
 Without the task, run `seltun daemon run` in an elevated terminal. The daemon then runs in the foreground.
 
+The task does not start a second instance while an instance runs. Thus `seltun daemon stop` waits until the process of the daemon stops, not only until the control port closes. The daemon removes the adapter and the routes in 10 seconds or less, and it waits 2 seconds or less for its other tasks. If the process continues to run after 15 seconds, `seltun daemon stop` stops the instance of the task.
+
 `seltund.exe` is a program of the Windows subsystem. It has no console window. Thus Task Scheduler does not open a window, and no user can stop the daemon when a window closes. `seltun daemon run` is different: the daemon attaches to the terminal that started it, and it writes its log there. Ctrl+C stops it. If the output goes to a file or a pipe, the daemon keeps that output. A run with `--log-file` never uses a terminal.
 
 A daemon that is not elevated answers on the control channel. It reports the reason why it cannot turn on.

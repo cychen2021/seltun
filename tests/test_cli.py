@@ -329,3 +329,20 @@ def test_config_edit_runs_the_editor_and_works_on_a_broken_file(env, monkeypatch
     assert result.exit_code == 0, result.output
     assert Config.load(config).processes.names == ["z.exe"]
     assert "not running" in result.output
+
+
+def test_wait_for_exit_sees_a_stopped_process():
+    import subprocess
+    import sys
+
+    from seltun.daemon import wait_for_exit
+
+    done = subprocess.Popen([sys.executable, "-c", "pass"])
+    done.wait()
+    assert wait_for_exit(done.pid, 1)
+    running = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+    try:
+        assert not wait_for_exit(running.pid, 0.2)
+    finally:
+        running.kill()
+        running.wait()

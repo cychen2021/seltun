@@ -285,11 +285,24 @@ def daemon_stop(ctx: typer.Context) -> None:
     c: Context = ctx.obj
     with handle_errors():
         try:
-            request(c.control, "shutdown")
+            status = request(c.control, "shutdown")
         except DaemonNotRunning:
             print_info("The daemon was not running")
             return
-    print_success("The daemon stops.")
+        pid = status["pid"]
+        # The daemon needs a few seconds to remove the adapter and the routes. Its own limit is 12 seconds.
+        if not daemon_.wait_for_exit(pid, 15):
+            if autostart_.registered() is None:
+                raise SeltunError(
+                    f"The daemon (pid {pid}) did not stop after 15 seconds. Stop the process with administrator rights."
+                )
+            # A daemon that continues to run blocks the next start: the scheduled task does not start a second instance.
+            autostart_.end()
+            if not daemon_.wait_for_exit(pid, 5):
+                raise SeltunError(
+                    f"The daemon (pid {pid}) did not stop after 20 seconds. Stop the process with administrator rights."
+                )
+    print_success(f"The daemon (pid {pid}) stopped.")
 
 
 @daemon_app.command("run")
