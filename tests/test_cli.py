@@ -272,3 +272,60 @@ def test_version_option(env):
     assert result.exit_code == 0
     assert result.output.strip() == f"seltun {__version__}"
     assert __version__ != "0.0.0+unknown"
+
+
+def test_config_set_and_unset_keep_comments_and_reload(env):
+    state, write_config, invoke = env
+    daemon = FakeDaemon(state)
+    try:
+        write_config(daemon.port)
+        config = state.parent / "config.toml"
+        config.write_text("# keep me\n" + config.read_text(encoding="utf-8"))
+        assert invoke("config", "set", "upstream.address", "127.0.0.1:9").exit_code == 0
+        assert invoke("config", "set", "processes.names", '["b.exe"]').exit_code == 0
+        loaded = Config.load(config)
+        assert loaded.upstream.address == "127.0.0.1:9"  # a word that is not TOML
+        assert loaded.processes.names == ["b.exe"]
+        assert config.read_text(encoding="utf-8").startswith("# keep me\n")
+        assert daemon.commands == ["reload", "reload"]
+        assert invoke("config", "unset", "upstream.address").exit_code == 0
+        assert Config.load(config).upstream.address == "127.0.0.1:1080"
+        assert "No change" in invoke("config", "unset", "upstream.address").output
+        # The running daemon keeps its old address, so the reload goes there.
+        result = invoke("config", "set", "daemon.control", "127.0.0.1:1")
+        assert result.exit_code == 0 and "restart" in result.output
+        assert daemon.commands == ["reload"] * 4
+    finally:
+        daemon.close()
+
+
+def test_config_set_rejects_a_wrong_key_or_value_and_keeps_the_file(env):
+    _, write_config, invoke = env
+    write_config(1)
+    config = env[0].parent / "config.toml"
+    before = config.read_text(encoding="utf-8")
+    for args in (
+        ("nope.x", "1"),
+        ("tun.nope", "1"),
+        ("processes.names", "a.exe"),
+        ("upstream.protocol", "ftp"),
+        ("noDot", "1"),
+    ):
+        assert invoke("config", "set", *args).exit_code == 1, args
+    assert config.read_text(encoding="utf-8") == before
+
+
+def test_config_edit_runs_the_editor_and_works_on_a_broken_file(env, monkeypatch):
+    _, _, invoke = env
+    config = env[0].parent / "config.toml"
+    config.write_text("[nope]\n", encoding="utf-8")
+    script = env[0].parent / "editor.py"
+    new = '[processes]\nnames = ["z.exe"]\n[daemon]\ncontrol = "127.0.0.1:1"\n'
+    script.write_text(
+        f"import sys, pathlib\npathlib.Path(sys.argv[1]).write_text({new!r})\n"
+    )
+    monkeypatch.setenv("VISUAL", f'"{sys.executable}" "{script}"')
+    result = invoke("config", "edit")
+    assert result.exit_code == 0, result.output
+    assert Config.load(config).processes.names == ["z.exe"]
+    assert "not running" in result.output

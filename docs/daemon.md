@@ -33,7 +33,7 @@ Windows sends a flow into the adapter. The source address of the flow is then th
 
 - `GetExtendedTcpTable` and `GetExtendedUdpTable` give the pid of the process that owns the source socket. For TCP, the lookup uses the full 4-tuple. For UDP, it uses the local port.
 - `QueryFullProcessImageNameW` gives the path of the executable.
-- `Matcher` compares the path with the names, paths or regular expressions (`re:` entries) in the config file. A regular expression searches the file name and ignores case. The syntax allows lookaround and backreferences. The daemon rejects a regular expression that is not valid when it reads the config. The CLI does not check the expression.
+- `Matcher` compares the path with the names, paths or regular expressions (`re:` entries) in the config file. The optional prefix `plain:` makes an entry a name or a path, never a regular expression. A regular expression searches the file name and ignores case. The syntax allows lookaround and backreferences. The daemon rejects a regular expression that is not valid when it reads the config. The CLI does not check the expression.
 - If the daemon does not find the owner of a flow, the flow counts as not selected. Examples are the flow of a system process and the flow of a closed socket.
 
 **Selected process, TCP:** The daemon sends a SOCKS5 `CONNECT` or an HTTP `CONNECT` to `[upstream].address` for the destination IP. The upstream proxy receives only IP addresses, because the process resolved the name before. Thus rules of the proxy that match a domain do not apply to this traffic.
@@ -69,7 +69,7 @@ The command `reload` makes the daemon read the state and the config file again. 
 - If the switch is off and the data path is up, the daemon removes the adapter and the routes.
 - If the settings changed, the daemon starts the data path again.
 
-If the config file or the state file has an error, the daemon reports the error. It does not change the data path that is up. At startup, the daemon does one `reload`. Thus it comes back in the state that you selected.
+If the config file or the state file has an error, the daemon reports the error. It does not change the data path that is up. At startup, the daemon does one `reload`. Thus it comes back in the state that you selected. `seltun config edit`, `seltun config set` and `seltun config unset` change the config file. They check the new text with the same strict rules as the daemon, so a wrong key or value does not reach the file. `set` and `unset` keep the comments of the file. Then each command sends `reload`. `seltun config` does not read the config at startup, so it can repair a file that has an error.
 
 ### Switch and steering
 

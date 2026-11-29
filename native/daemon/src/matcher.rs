@@ -1,11 +1,12 @@
 //! The selected processes.
 //!
-//! An entry is a file name (`chrome.exe`), a full path (an entry with a separator) or a regular expression (an entry that starts with `re:`). A file name must be the same as the file name of the executable. A full path must be the same as the whole path. A regular expression must find a match in the file name of the executable. The syntax is the one of the `fancy-regex` crate. It has anchors (`^`, `$`), lookaround (`(?!x)`, `(?<=x)`) and backreferences. Case does not matter, as for Windows file names.
+//! An entry is a file name (`chrome.exe`), a full path (an entry with a separator) or a regular expression (an entry that starts with `re:`). The prefix `plain:` is optional. It makes the rest of the entry a file name or a full path, never a regular expression. Use it for a file name that starts with `re:`. A file name must be the same as the file name of the executable. A full path must be the same as the whole path. A regular expression must find a match in the file name of the executable. The syntax is the one of the `fancy-regex` crate. It has anchors (`^`, `$`), lookaround (`(?!x)`, `(?<=x)`) and backreferences. Case does not matter, as for Windows file names.
 
 use anyhow::{Context as _, Result};
 use fancy_regex::{Regex, RegexBuilder};
 
 const REGEX_PREFIX: &str = "re:";
+const PLAIN_PREFIX: &str = "plain:";
 
 #[derive(Debug, Clone, Default)]
 pub struct Matcher {
@@ -24,10 +25,14 @@ impl Matcher {
         let mut matcher = Self::default();
         for entry in entries {
             let entry = entry.as_ref().trim();
+            let plain = entry.strip_prefix(PLAIN_PREFIX);
+            let entry = plain.unwrap_or(entry).trim();
             if entry.is_empty() {
                 continue;
             }
-            if let Some(pattern) = entry.strip_prefix(REGEX_PREFIX) {
+            if plain.is_none()
+                && let Some(pattern) = entry.strip_prefix(REGEX_PREFIX)
+            {
                 let regex = RegexBuilder::new(pattern)
                     .case_insensitive(true)
                     .build()
@@ -75,7 +80,10 @@ mod tests {
     #[test]
     fn names_match_the_file_name_ignoring_case() {
         let m = Matcher::new(&["Chrome.exe"]).unwrap();
-        assert!(m.matches(r"C:\Program Files\Google\Chrome\application\chrome.exe").unwrap());
+        assert!(
+            m.matches(r"C:\Program Files\Google\Chrome\application\chrome.exe")
+                .unwrap()
+        );
         assert!(!m.matches(r"C:\tools\chrome.exe.bak").unwrap());
         assert!(!m.matches(r"C:\tools\notchrome.exe").unwrap());
     }
@@ -85,6 +93,16 @@ mod tests {
         let m = Matcher::new(&["C:/Tools/App.exe"]).unwrap();
         assert!(m.matches(r"c:\tools\app.exe").unwrap());
         assert!(!m.matches(r"d:\tools\app.exe").unwrap());
+    }
+
+    #[test]
+    fn plain_entries_are_never_regular_expressions() {
+        let m = Matcher::new(&["plain:Chrome.exe", "plain:C:/Tools/App.exe"]).unwrap();
+        assert!(m.matches(r"C:\x\chrome.exe").unwrap());
+        assert!(m.matches(r"c:\tools\app.exe").unwrap());
+        let m = Matcher::new(&["plain:re:x.exe"]).unwrap();
+        assert!(m.matches(r"C:\x\re:x.exe").unwrap());
+        assert!(!m.matches(r"C:\x\x.exe").unwrap());
     }
 
     #[test]
