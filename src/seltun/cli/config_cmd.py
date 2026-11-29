@@ -93,8 +93,8 @@ def config_set(
 ) -> None:
     """Set one key. The comments and the layout of the file stay."""
     path = _path(ctx)
-    table_name, name = _split_key(key)
     with handle_errors():
+        table_name, name = _split_key(key)
         try:
             doc = tomlkit.parse(_read(path))
             table = doc.setdefault(table_name, tomlkit.table())
@@ -117,8 +117,8 @@ def config_unset(
 ) -> None:
     """Remove one key from the file, so that the key has its default value."""
     path = _path(ctx)
-    table_name, name = _split_key(key)
     with handle_errors():
+        table_name, name = _split_key(key)
         try:
             doc = tomlkit.parse(_read(path))
         except TOMLKitError as exc:
