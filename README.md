@@ -22,7 +22,7 @@ On macOS, the script also signs the daemon `seltund` with a self-signed certific
 
 ## Use
 
-1. Run `seltun init`. It creates the config file if the file is missing. On Windows, it downloads `wintun.dll` if the file is missing. `seltun paths` shows the location of the config file.
+1. Run `seltun init`. It creates the config file if the file is missing. On Windows, it downloads `wintun.dll` if the file is missing. `seltun paths` shows the location of the config file. To change the file later, run `seltun config edit` (opens `$VISUAL` or `$EDITOR`), `seltun config set upstream.address 127.0.0.1:7897` or `seltun config unset upstream.address`. Each command checks the file and makes a running daemon read it again. `seltun config edit --gui` opens the default app of the system.
 2. In the config file, write the processes to steer in `[processes].names`. Use file names, for example `哔哩哔哩.exe`, full paths, or regular expressions that start with `re:`, for example `re:^chrome.*\.exe$`. The prefix `plain:` is optional. It makes an entry a file name or a full path, also if the name starts with `re:`.
 3. On Windows, open an elevated terminal and run `seltun autostart enable` one time. After this step, the daemon starts at each login with administrator rights. On macOS, run the same command in a usual terminal: `sudo` asks for your password one time. The daemon then runs as root and starts with the computer.
 4. Run `seltun daemon start` to start the daemon. No UAC prompt and no password prompt shows.

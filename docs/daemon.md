@@ -69,7 +69,7 @@ The command `reload` makes the daemon read the state and the config file again. 
 - If the switch is off and the data path is up, the daemon removes the adapter and the routes.
 - If the settings changed, the daemon starts the data path again.
 
-If the config file or the state file has an error, the daemon reports the error. It does not change the data path that is up. At startup, the daemon does one `reload`. Thus it comes back in the state that you selected.
+If the config file or the state file has an error, the daemon reports the error. It does not change the data path that is up. At startup, the daemon does one `reload`. Thus it comes back in the state that you selected. `seltun config edit`, `seltun config set` and `seltun config unset` change the config file. They check the new text with the same strict rules as the daemon, so a wrong key or value does not reach the file. `set` and `unset` keep the comments of the file. Then each command sends `reload`. `seltun config` does not read the config at startup, so it can repair a file that has an error.
 
 ### Switch and steering
 
