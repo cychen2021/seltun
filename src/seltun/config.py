@@ -103,8 +103,13 @@ class Config:
     def load(cls, path: Path) -> Config:
         if not path.exists():
             return cls()
+        return cls.parse(path.read_text(encoding="utf-8-sig"), path)
+
+    @classmethod
+    def parse(cls, text: str, path: Path) -> Config:
+        """Read the config from ``text``. ``path`` is only for the error messages."""
         try:
-            raw = tomllib.loads(path.read_text(encoding="utf-8-sig"))
+            raw = tomllib.loads(text)
         except tomllib.TOMLDecodeError as exc:
             raise SeltunError(f"{path}: {exc}") from exc
         config = cls()
@@ -126,5 +131,23 @@ def _table(default: Any, name: str, raw: dict[str, Any], path: Path) -> Any:
         attr = key.replace("-", "_")
         if attr not in known:
             raise SeltunError(f"{path}: the key {key!r} in [{name}] is not known.")
+        _check_type(f"{path}: [{name}].{key}", getattr(default, attr), value)
         values[attr] = value
     return type(default)(**values)
+
+
+def _check_type(what: str, default: Any, value: Any) -> None:
+    """Reject a value that has not the type of the default value. The daemon is as strict."""
+    if isinstance(default, list):
+        ok = isinstance(value, list) and all(isinstance(v, str) for v in value)
+        expected = "a list of strings"
+    else:
+        # A bool is also an int in Python, but a TOML integer is not a bool.
+        ok = isinstance(value, type(default)) and (
+            isinstance(default, bool) or not isinstance(value, bool)
+        )
+        expected = {str: "a string", int: "an integer", bool: "true or false"}[
+            type(default)
+        ]
+    if not ok:
+        raise SeltunError(f"{what} must be {expected}. The value is {value!r}.")

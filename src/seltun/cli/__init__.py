@@ -33,6 +33,7 @@ from ..support.console import (
 )
 from ..support.errors import DaemonNotRunning, SeltunError
 from ._errors import handle_errors
+from .config_cmd import config_app
 
 app = typer.Typer(add_completion=False, no_args_is_help=True)
 autostart_app = typer.Typer(
@@ -50,6 +51,7 @@ daemon_app = typer.Typer(
     help="Run, start, stop, or reload the daemon.",
 )
 app.add_typer(daemon_app, name="daemon")
+app.add_typer(config_app, name="config")
 
 
 @dataclass
@@ -97,8 +99,12 @@ def _root(
     console.configure(verbose)
     config_path = config or paths.config_file()
     with handle_errors():
+        # `seltun config` must work on a file that has a mistake, so that it can repair the file.
+        loaded = (
+            Config() if ctx.invoked_subcommand == "config" else Config.load(config_path)
+        )
         ctx.obj = Context(
-            config=Config.load(config_path),
+            config=loaded,
             config_path=config_path,
             state_path=state or paths.state_file(),
         )
