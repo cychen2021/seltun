@@ -6,6 +6,7 @@ pub mod config;
 pub mod control;
 pub mod daemon;
 pub mod forward;
+pub mod logfile;
 pub mod matcher;
 pub mod platform;
 pub mod socks;

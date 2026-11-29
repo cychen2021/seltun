@@ -13,6 +13,7 @@ use tokio::sync::Notify;
 use seltund::config::{Cli, Settings};
 use seltund::control;
 use seltund::daemon::Daemon;
+use seltund::logfile::{self, LogFile};
 
 fn init_logging(cli: &Cli) -> Result<()> {
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
@@ -20,13 +21,7 @@ fn init_logging(cli: &Cli) -> Result<()> {
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     match &cli.log_file {
         Some(path) => {
-            if let Some(parent) = path.parent() {
-                std::fs::create_dir_all(parent)?;
-            }
-            let file = std::fs::OpenOptions::new()
-                .create(true)
-                .append(true)
-                .open(path)
+            let file = LogFile::open(path, logfile::LIMIT)
                 .with_context(|| format!("Cannot open {}", path.display()))?;
             builder
                 .with_ansi(false)
