@@ -151,9 +151,13 @@ def sign(binary: Path) -> None:
 def autostart_installed(seltun: str | None) -> bool:
     if seltun is None:
         return False
-    status = subprocess.run(
-        [seltun, "status", "--json"], capture_output=True, text=True
-    )
+    try:
+        status = subprocess.run(
+            [seltun, "status", "--json"], capture_output=True, text=True
+        )
+    except OSError:
+        # The file is not there or it does not run, for example a dangling link from an earlier install.
+        return False
     try:
         return json.loads(status.stdout)["autostart"] is not None
     except ValueError, KeyError:
@@ -183,6 +187,8 @@ def main() -> None:
             "tool",
             "install",
             "--force",
+            "--python",
+            ">=3.14",
             "--reinstall-package",
             "seltun",
             PROJECT_ROOT,
