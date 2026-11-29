@@ -63,13 +63,15 @@ impl Context {
     /// Fails if the matcher fails. The caller must then end the flow. A flow of a selected process must not go direct.
     pub fn verdict(&self, proto: Proto, src: SocketAddr, dst: SocketAddr) -> Result<Verdict> {
         let remote = (proto == Proto::Tcp).then_some(dst);
-        Ok(match self.owners.selected(proto, src, remote, &self.matcher)? {
-            Some(image) => {
-                tracing::debug!(%image, %src, %dst, ?proto, "proxy");
-                Verdict::Proxy
+        Ok(
+            match self.owners.selected(proto, src, remote, &self.matcher)? {
+                Some(image) => {
+                    tracing::debug!(%image, %src, %dst, ?proto, "proxy");
+                    Verdict::Proxy
+                },
+                None => Verdict::Direct,
             },
-            None => Verdict::Direct,
-        })
+        )
     }
 
     fn real_interface(&self) -> Option<u32> {
@@ -140,16 +142,15 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
 {
     let probe = ctx.clone();
-    let verdict = match tokio::task::spawn_blocking(move || probe.verdict(Proto::Tcp, src, dst))
-        .await
-    {
-        Ok(Ok(verdict)) => verdict,
-        Ok(Err(error)) => {
-            tracing::error!(%src, %dst, "Flow ended: {error:#}");
-            return;
-        },
-        Err(_) => Verdict::Direct,
-    };
+    let verdict =
+        match tokio::task::spawn_blocking(move || probe.verdict(Proto::Tcp, src, dst)).await {
+            Ok(Ok(verdict)) => verdict,
+            Ok(Err(error)) => {
+                tracing::error!(%src, %dst, "Flow ended: {error:#}");
+                return;
+            },
+            Err(_) => Verdict::Direct,
+        };
     // Windows tests each adapter for Internet access. If the test passes on the TUN adapter, Windows can make that adapter the main connection and show "LAN" instead of Wi-Fi. The daemon ends the test flow, so the test fails on this adapter only. The same test on the physical interface does not pass through the TUN adapter.
     let mut first = Vec::new();
     if verdict == Verdict::Direct && dst.port() == 80 {
@@ -217,16 +218,15 @@ where
         return;
     }
     let probe = ctx.clone();
-    let verdict = match tokio::task::spawn_blocking(move || probe.verdict(Proto::Udp, src, dst))
-        .await
-    {
-        Ok(Ok(verdict)) => verdict,
-        Ok(Err(error)) => {
-            tracing::error!(%src, %dst, "Flow ended: {error:#}");
-            return;
-        },
-        Err(_) => Verdict::Direct,
-    };
+    let verdict =
+        match tokio::task::spawn_blocking(move || probe.verdict(Proto::Udp, src, dst)).await {
+            Ok(Ok(verdict)) => verdict,
+            Ok(Err(error)) => {
+                tracing::error!(%src, %dst, "Flow ended: {error:#}");
+                return;
+            },
+            Err(_) => Verdict::Direct,
+        };
     // If UDP does not go through the proxy, the DNS of a selected process goes direct, and the daemon drops its other UDP (QUIC, for example). The application then changes to TCP.
     let through_proxy = verdict == Verdict::Proxy && ctx.upstream.udp;
     if verdict == Verdict::Proxy && !through_proxy && dst.port() != 53 {

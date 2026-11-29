@@ -42,7 +42,7 @@ def _host_port(what: str, text: str) -> tuple[str, int]:
 
 @dataclass
 class ProcessesConfig:
-    #: File names of executables, full paths, or regular expressions (entries that start with ``re:``). A regular expression searches the file name. Only the daemon checks it.
+    #: File names of executables, full paths, or regular expressions (entries that start with ``re:``). A regular expression searches the file name. The optional prefix ``plain:`` makes an entry a name or a path, never a regular expression. Only the daemon checks the entries.
     names: list[str] = field(default_factory=list)
 
 
