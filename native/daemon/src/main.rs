@@ -16,8 +16,9 @@ use seltund::daemon::Daemon;
 use seltund::logfile::{self, LogFile};
 
 fn init_logging(cli: &Cli) -> Result<()> {
+    // ipstack writes a warning each time a flow times out or closes. These warnings are normal, and they fill the log. Thus only its errors go to the log. `RUST_LOG` replaces this filter.
     let filter = tracing_subscriber::EnvFilter::try_from_default_env()
-        .unwrap_or_else(|_| "seltund=info,warn".into());
+        .unwrap_or_else(|_| "seltund=info,ipstack=error,warn".into());
     let builder = tracing_subscriber::fmt().with_env_filter(filter);
     match &cli.log_file {
         Some(path) => {
